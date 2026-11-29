@@ -17,7 +17,6 @@ name, so set one before `Start`:
 ```bash
 SetSession 'debug'
 ```
-> Only one recording can hold it at a time.
 
 Then, in a second terminal:
 
@@ -43,16 +42,14 @@ Without a local `s-vhs.sh`, the remote import runs it too:
 curl -fsSL https://dimk90.github.io/s-vhs/latest | bash -s -- watch
 ```
 
-Start the viewer whenever - it waits for a session to appear, keeps following
-across edit-and-rerun cycles, and stops on `Ctrl-C`. Make its terminal at
-least `SetCols` by `SetRows`, or every row is cut off at the right edge.
+> [!TIP]
+> Start the viewer whenever - it waits for a session to appear, keeps following
+> across edit-and-rerun cycles, and stops on `Ctrl-C`.
 
-The viewer switches its terminal to the recording's `SetTheme` colors and
-paints a `Highlight` selection in its `SetHighlightColors` colors, so the
-picture matches the output; it puts the terminal's own colors back on exit.
-A renderer-specific theme name has no colors known to s-vhs and keeps the
-terminal's own, and so does a terminal that ignores color-change escapes
-(OSC 4, 10 and 11).
+> [!TIP]
+> Press `Space` to freeze the view on the current frame, for a closer look at a
+> fast moment, and `Space` again to resume. Only the viewer pauses: the
+> recording goes on.
 
 ## When `Start` Itself Times Out
 

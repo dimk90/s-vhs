@@ -2,6 +2,9 @@
 
 ## `[v0.7.2]` - Unreleased
 
+### New
+* Pause `s-vhs.sh watch` with `Space` or `Pause`, and resume at the live recording with it again.
+
 ### Changed
 * Pad the recording status line one column off the terminal's left edge.
 * Pad SVG output by default like GIF output: one cell left and right, half a row above and below.

@@ -10,9 +10,12 @@
 - [x] Fix padding/margin difference between `asg` and `agg`:
   - Check gif and svg from examples/themes for padding difference: examples/themes/asciinema.gif vs examples/themes/asciinema.svg
 
-- [ ] Add pause (`space` or `pause` keys) for the watch mode.
+- [x] Add pause (`space` or `pause` keys) for the watch mode.
+  - Press `space`/`pause` key to continue.
+  - No buffering continue from live recording.
+
 - [ ] Add optional arguments for renderer (pass via Render function)
-- [ ] Add SetFFmpegOptions function
+
 - [ ] Change skill installation to npx.
 	- [ ] Check if gh doesn't work without authentication.
 	- [ ] Follow TUI from npm skills add marimo-team/marimo-pair

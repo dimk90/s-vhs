@@ -226,6 +226,11 @@ _SVHS_WATCH_RESTORE=$'\033[0m\033[?7h\033[?25h\033[?1049l'
 _SVHS_WATCH_UPDATE_BEGIN=$'\033[?2026h'
 _SVHS_WATCH_UPDATE_END=$'\033[?2026l'
 
+# Viewer title while paused: PAUSE pushes the window title on the terminal's
+# title stack and sets its own, RESUME pops the saved one back
+_SVHS_WATCH_PAUSE=$'\033[22;2t\033]2;s-vhs watch: paused, Space to resume\a'
+_SVHS_WATCH_RESUME=$'\033[23;2t'
+
 # Session colors the viewer paints with, as '<palette> <selection style>':
 # the theme palette Start publishes, or 'none' without one, and the style
 # tmux draws a selection in, which before tmux 3.6 is mode-style itself
@@ -318,6 +323,11 @@ _SVHS_STARTED_AT=0
 
 # 1 while the viewer has its terminal in a recording's theme colors
 _SVHS_WATCH_THEMED=0
+
+# The viewer terminal's stty settings to restore, empty when it reads no keys,
+# and 1 while a frame is paused
+_SVHS_WATCH_TTY_MODE=''
+_SVHS_WATCH_PAUSED=0
 
 # Status line: the background process drawing it, the file it reads the state
 # and the current command from, and the terminal width it is cut to
@@ -1534,11 +1544,10 @@ svhs_watch() {
     # the viewer takes the terminal over, so its restoring EXIT trap runs in a
     # subshell of its own rather than replacing the caller's svhs_cleanup
     (
-        trap 'printf "%s" "$_SVHS_WATCH_RESTORE"
-              [[ $_SVHS_WATCH_THEMED == 0 ]] ||
-                  printf "%s" "$_SVHS_WATCH_THEME_RESET"' EXIT
+        trap '_svhs_restore_watch_terminal' EXIT
         trap 'exit 130' INT TERM
 
+        _svhs_enable_watch_keys
         printf '%s' "$_SVHS_WATCH_ENTER"
         _svhs_watch_loop "$session"
     )
@@ -2375,8 +2384,103 @@ _svhs_watch_pane() {
         printf '%s%s%s%s%s' "$_SVHS_WATCH_UPDATE_BEGIN" "$theme" "$picture" \
             "$overlay" "$_SVHS_WATCH_UPDATE_END"
 
+        _svhs_is_watch_pause_pressed && _svhs_pause_watch
         sleep "$_SVHS_WATCH_INTERVAL"
     done
+}
+
+
+_svhs_pause_watch() {
+    #
+    # Hold the painted frame until Space or Pause is pressed again, with the
+    # terminal title saying so. Only the viewer stops: the recording goes on,
+    # and the next frame shows it as it is then, with nothing in between.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   _svhs_is_watch_pause_pressed && _svhs_pause_watch
+    #
+    printf '%s' "$_SVHS_WATCH_PAUSE"
+    _SVHS_WATCH_PAUSED=1
+
+    until _svhs_is_watch_pause_pressed; do
+        sleep "$_SVHS_WATCH_INTERVAL"
+    done
+
+    printf '%s' "$_SVHS_WATCH_RESUME"
+    _SVHS_WATCH_PAUSED=0
+}
+
+
+_svhs_is_watch_pause_pressed() {
+    #
+    # Consume the keys pressed since the last call, and return success when
+    # they are Space or Pause. Never waits for a key. Pause has a sequence
+    # only in some terminals: ESC [ P in the Linux console, Ctrl-] in mintty.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   _svhs_is_watch_pause_pressed && _svhs_pause_watch
+    #
+    local keys=''
+
+    [[ -n $_SVHS_WATCH_TTY_MODE ]] || return 1
+
+    # with no pending key the read sees end of file and fails; IFS is empty
+    # so a Space is not trimmed away
+    IFS= read -r keys < /dev/tty || true
+
+    case "$keys" in
+        ' '|$'\033[P'|$'\035') return 0 ;;
+    esac
+    return 1
+}
+
+
+_svhs_enable_watch_keys() {
+    #
+    # Switch the viewer terminal to reading Space and Pause as they are
+    # pressed, without echoing them over the picture, and so that a read
+    # returns at once when no key is pending. Ctrl-C still interrupts.
+    # Without a terminal, such as under a pipe, the viewer reads no keys.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   _svhs_enable_watch_keys
+    #
+    if _SVHS_WATCH_TTY_MODE=$(stty -g < /dev/tty 2> /dev/null); then
+        stty -icanon -echo min 0 time 0 < /dev/tty
+    else
+        _SVHS_WATCH_TTY_MODE=''
+    fi
+}
+
+
+_svhs_restore_watch_terminal() {
+    #
+    # Put back everything the viewer changed in its terminal: the screen
+    # modes, a recording's theme colors, the title of a paused frame and the
+    # stty settings. The viewer's EXIT trap.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   trap '_svhs_restore_watch_terminal' EXIT
+    #
+    printf '%s' "$_SVHS_WATCH_RESTORE"
+
+    [[ $_SVHS_WATCH_THEMED == 0 ]] || printf '%s' "$_SVHS_WATCH_THEME_RESET"
+    [[ $_SVHS_WATCH_PAUSED == 0 ]] || printf '%s' "$_SVHS_WATCH_RESUME"
+    if [[ -n $_SVHS_WATCH_TTY_MODE ]]; then
+        stty "$_SVHS_WATCH_TTY_MODE" < /dev/tty 2> /dev/null || true
+    fi
 }
 
 
@@ -2591,6 +2695,9 @@ _svhs_watch_loop() {
                 fi
                 waiting=1
             fi
+            # keys pressed while waiting are dropped, so a stray Space does
+            # not pause the next session's first frame
+            _svhs_is_watch_pause_pressed || true
             sleep "$_SVHS_POLL_INTERVAL"
             continue
         fi
