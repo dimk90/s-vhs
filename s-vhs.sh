@@ -3970,8 +3970,9 @@ _svhs_draw_status() {
         # between the jump to the bottom row and the return from it. Auto-wrap
         # is off for the line, so the terminal clips what does not fit - wide
         # characters make that more than a character count can tell; the cut
-        # only bounds what a long label writes.
-        printf '%s%s\033[?7l%s %s\033[?7h%s'                \
+        # only bounds what a long label writes. One column of padding keeps
+        # the spinner off the terminal's left edge.
+        printf '%s%s\033[?7l %s %s\033[?7h%s'               \
             "$_SVHS_SAVE_CURSOR" "$_SVHS_STATUS_ROW"        \
             "${_SVHS_STATUS_SPINNER[frame]}"                \
             "${text:0:_SVHS_STATUS_COLUMNS}"                \
