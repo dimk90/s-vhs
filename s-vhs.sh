@@ -146,9 +146,10 @@ _SVHS_ENGINE_SET=0
 _SVHS_OPTIMIZE='off'
 
 # SVG frame around the terminal: padding in output pixels, its per-axis
-# overrides - empty until set, so both follow _SVHS_PADDING - macOS-style
-# window decorations, and the terminal cursor
-_SVHS_PADDING=0
+# overrides - empty until set, so both follow _SVHS_PADDING, which is empty
+# until set too and then matches agg's fixed padding - macOS-style window
+# decorations, and the terminal cursor
+_SVHS_PADDING=''
 _SVHS_PADDING_X=''
 _SVHS_PADDING_Y=''
 _SVHS_WINDOW_BAR='off'
@@ -1978,11 +1979,8 @@ Render() {
     # both renderers loop on their own and spell only the opt-out
     [[ $_SVHS_LOOP == 'off' ]] && loop_args=(--no-loop)
 
-    # SVG-only frame: an axis override is named only once it was set, so both
-    # axes otherwise follow --padding, and asg spells a window bar as the
-    # opt-in and the cursor as the opt-out
-    [[ -n $_SVHS_PADDING_X ]] && asg_frame_args+=(--padding-x "$_SVHS_PADDING_X")
-    [[ -n $_SVHS_PADDING_Y ]] && asg_frame_args+=(--padding-y "$_SVHS_PADDING_Y")
+    # SVG-only frame: asg spells a window bar as the opt-in and the cursor as
+    # the opt-out
     [[ $_SVHS_WINDOW_BAR == 'on' ]] && asg_frame_args+=(--window)
     [[ $_SVHS_CURSOR == 'off' ]] && asg_frame_args+=(--no-cursor)
 
@@ -2010,7 +2008,8 @@ Render() {
                     --font-size "$_SVHS_FONT_SIZE"              \
                     --line-height "$_SVHS_LINE_HEIGHT"          \
                     --theme "$_SVHS_THEME"                      \
-                    --padding "$_SVHS_PADDING"                  \
+                    --padding-x "$(_svhs_svg_padding_x)"        \
+                    --padding-y "$(_svhs_svg_padding_y)"        \
                     --speed "$_SVHS_PLAYBACK_SPEED"             \
                     --fps "$_SVHS_FRAMERATE"                    \
                     --idle-time-limit "$_SVHS_IDLE_TIME_LIMIT"  \
@@ -3234,13 +3233,14 @@ _svhs_report_raster_skips() {
         *.webm) format='WebM output' ;;
     esac
 
-    # agg draws no padding or window bar, and always draws the cursor, so
-    # only a value that would have shown is worth a line
-    ((_SVHS_PADDING > 0)) &&
+    # agg draws its own fixed padding and no window bar, and always draws the
+    # cursor, so any padding set and only a frame that would have shown are
+    # worth a line
+    [[ -n $_SVHS_PADDING ]] &&
         _svhs_report_skipped 'SetPadding' "$output" "$format"
-    ((${_SVHS_PADDING_X:-0} > 0)) &&
+    [[ -n $_SVHS_PADDING_X ]] &&
         _svhs_report_skipped 'SetPaddingX' "$output" "$format"
-    ((${_SVHS_PADDING_Y:-0} > 0)) &&
+    [[ -n $_SVHS_PADDING_Y ]] &&
         _svhs_report_skipped 'SetPaddingY' "$output" "$format"
     [[ $_SVHS_WINDOW_BAR == 'on' ]] &&
         _svhs_report_skipped 'SetWindowBar' "$output" "$format"
@@ -3330,6 +3330,51 @@ _svhs_grid_height() {
 }
 
 
+_svhs_svg_padding_x() {
+    #
+    # Print the SVG padding left and right of the terminal: SetPaddingX, else
+    # SetPadding, else one cell, as agg pads a GIF.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   padding_x=$(_svhs_svg_padding_x)
+    #
+    if [[ -n $_SVHS_PADDING_X ]]; then
+        printf '%s' "$_SVHS_PADDING_X"
+    elif [[ -n $_SVHS_PADDING ]]; then
+        printf '%s' "$_SVHS_PADDING"
+    else
+        _svhs_grid_width 1 0
+    fi
+}
+
+
+_svhs_svg_padding_y() {
+    #
+    # Print the SVG padding above and below the terminal: SetPaddingY, else
+    # SetPadding, else half a row, as agg pads a GIF.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   padding_y=$(_svhs_svg_padding_y)
+    #
+    if [[ -n $_SVHS_PADDING_Y ]]; then
+        printf '%s' "$_SVHS_PADDING_Y"
+    elif [[ -n $_SVHS_PADDING ]]; then
+        printf '%s' "$_SVHS_PADDING"
+    else
+        # a row is the grid height of one cell; halve it before rounding
+        awk -v line_height="$_SVHS_LINE_HEIGHT" \
+            -v font_size="$_SVHS_FONT_SIZE"     \
+            'BEGIN { printf "%d", int(line_height * font_size / 2 + 0.5) }'
+    fi
+}
+
+
 _svhs_gif_width() {
     #
     # Measure the width agg gives this recording's GIF, by rendering a
@@ -3394,8 +3439,8 @@ _svhs_report_geometry() {
     local mp4=0
     local webm=0
     local svg=0
-    local padding_x="${_SVHS_PADDING_X:-$_SVHS_PADDING}"
-    local padding_y="${_SVHS_PADDING_Y:-$_SVHS_PADDING}"
+    local padding_x
+    local padding_y
     local window_width=0
     local window_height=0
     local width
@@ -3448,6 +3493,8 @@ _svhs_report_geometry() {
     fi
 
     if [[ $svg == 1 ]]; then
+        padding_x=$(_svhs_svg_padding_x)
+        padding_y=$(_svhs_svg_padding_y)
         if [[ $_SVHS_WINDOW_BAR == 'on' ]]; then
             window_width=$_SVHS_WINDOW_BAR_WIDTH
             window_height=$_SVHS_WINDOW_BAR_HEIGHT

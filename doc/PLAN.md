@@ -7,8 +7,8 @@
 	- The highlighted are is orange as it supposed to be plus one extra gray bar (cursor?).
 	- Check pi-context-view/filtering for example.
 
-- [ ] Fix padding/margin difference between `asg` and `agg`:
-  - Check gif and svg from examples/themes for padding difference.
+- [x] Fix padding/margin difference between `asg` and `agg`:
+  - Check gif and svg from examples/themes for padding difference: examples/themes/asciinema.gif vs examples/themes/asciinema.svg
 
 - [ ] Add pause (`space` or `pause` keys) for the watch mode.
 - [ ] Add optional arguments for renderer (pass via Render function)
@@ -22,3 +22,6 @@
 	- [ ] Suppress synthetic symbols by default.
 	- [ ] Check if the fix works for any font spacing, not only 0.5em and 0.6em.
   - [ ] Update Animated SVG issues document.
+
+- [ ] Open an upstream `agg` issue: make its fixed padding (one cell left and right, half a row above and below) configurable with a `--padding` option. 
+  - Once released, apply `SetPadding*` to GIF, WebP, MP4 and WebM.
