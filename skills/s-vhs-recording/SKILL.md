@@ -141,6 +141,18 @@ least one `SetOutput`.
 
 ## 4. Body
 
+- **Write the body as a plain, linear script, not a generic program.** A
+  recording runs one fixed scenario at one fixed size, so prefer simplicity
+  over universality:
+  - Run the steps in place, in the order they appear on screen; add a helper
+    only for the same sequence repeated several times.
+  - Hardcode counts the scenario decides: key presses (`Key 'BTab' 4`),
+    scroll lines (`Key 'Up' 23 0.08`). Do not compute them from lists or
+    detect them by reading the pane while recording.
+  - Measure a count once, with a throwaway run if needed, then hardcode it with
+    a comment on what it depends on (`# fits an 18-row terminal`).
+  - Re-measuring after the scenario changes is fine. Validation, retries, and
+    loops that make the script survive any change are not worth their size.
 - `Type` types, it never submits — follow it with `Enter`.
 - **Quote for the recorded shell.** `Type 'echo $HOME'` in single quotes is
   expanded by the shell in the recording; double quotes expand it in the
