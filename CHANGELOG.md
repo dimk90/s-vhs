@@ -1,6 +1,6 @@
 # Changelog
 
-## `[v0.7.2]` - Unreleased
+## `[v0.7.2]` - 29.11.2026
 
 ### New
 * Pause `s-vhs.sh watch` with `Space` or `Pause`, and resume at the live recording with it again.
