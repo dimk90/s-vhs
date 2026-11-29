@@ -4071,9 +4071,9 @@ _svhs_write_status() {
 _svhs_apply_highlight_style() {
     #
     # Apply the selection style Highlight sweeps with, and switch copy mode's
-    # search styling off: Highlight searches only to put the cursor on the
-    # match, and a painted match would give the whole text away before the
-    # sweep reaches it.
+    # search and mark styling off: Highlight searches only to put the cursor
+    # on the match, and a painted match would give the whole text away before
+    # the sweep reaches it; its mark only keeps the cursor's place.
     #
     # Parameters:
     #   None.
@@ -4083,7 +4083,8 @@ _svhs_apply_highlight_style() {
     #
     local option
 
-    for option in 'copy-mode-match-style' 'copy-mode-current-match-style'; do
+    for option in 'copy-mode-match-style' 'copy-mode-current-match-style' \
+        'copy-mode-mark-style'; do
         tmux -L "$_SVHS_TMUX_SOCKET" set -g "$option" 'default' || return 1
     done
 
@@ -4132,6 +4133,11 @@ _svhs_sweep_selection() {
     # the sweep visible; -H hides its position indicator, and the search is
     # only how the cursor reaches the first cell of the match.
     #
+    # tmux shows the copy-mode cursor with no option to hide it, even when
+    # the pane hides its own, so left at the end of the selection it reads as
+    # an extra block. Copy mode starts on the pane's cursor, which a mark
+    # keeps, and the cursor jumps back there once the selection is frozen.
+    #
     # Parameters:
     #   $1 - text - text to select, known to be on the visible pane.
     #   $2 - delay - seconds to pause after each swept cell.
@@ -4144,6 +4150,7 @@ _svhs_sweep_selection() {
     local cell
 
     tmux -L "$_SVHS_TMUX_SOCKET" copy-mode -H -t "$_SVHS_SESSION"
+    _svhs_send -X set-mark
     _svhs_send -X search-backward-text "$text"
     _svhs_send -X begin-selection
 
@@ -4153,6 +4160,9 @@ _svhs_sweep_selection() {
         _svhs_send -X cursor-right
         sleep "$delay"
     done
+
+    _svhs_send -X stop-selection
+    _svhs_send -X jump-to-mark
 }
 
 

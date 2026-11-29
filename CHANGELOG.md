@@ -5,6 +5,9 @@
 ### Changed
 * Pad the recording status line one column off the terminal's left edge.
 
+### Fixed
+* Hold the `Highlight` selection without an extra cursor block next to it: the cursor returns to the pane's cursor.
+
 
 ## `[v0.7.1]` - 15.11.2026
 
