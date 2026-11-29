@@ -1,5 +1,11 @@
 # Changelog
 
+## `[v0.7.2]` - Unreleased
+
+### Changed
+* Pad the recording status line one column off the terminal's left edge.
+
+
 ## `[v0.7.1]` - 15.11.2026
 
 ### New

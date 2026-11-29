@@ -10,5 +10,15 @@
 - [ ] Fix padding/margin difference between `asg` and `agg`:
   - Check gif and svg from examples/themes for padding difference.
 
-- [ ] Update for the recent ASG release.
-  - Update Animated SVG issues.
+- [ ] Add pause (`space` or `pause` keys) for the watch mode.
+- [ ] Add optional arguments for renderer (pass via Render function)
+- [ ] Add SetFFmpegOptions function
+- [ ] Change skill installation to npx.
+	- [ ] Check if gh doesn't work without authentication.
+	- [ ] Follow TUI from npm skills add marimo-team/marimo-pair
+
+- [ ] Update to the new `asg`  version:
+	- [ ] Add font embedding support for SVG when new version of `asg` released.
+	- [ ] Suppress synthetic symbols by default.
+	- [ ] Check if the fix works for any font spacing, not only 0.5em and 0.6em.
+  - [ ] Update Animated SVG issues document.
