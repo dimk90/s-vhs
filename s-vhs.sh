@@ -24,7 +24,7 @@ set -euo pipefail
 
 
 svhs_version() {
-    printf '%s\n' '0.7.1'
+    printf '%s\n' '0.7.2'
 }
 
 
@@ -146,9 +146,10 @@ _SVHS_ENGINE_SET=0
 _SVHS_OPTIMIZE='off'
 
 # SVG frame around the terminal: padding in output pixels, its per-axis
-# overrides - empty until set, so both follow _SVHS_PADDING - macOS-style
-# window decorations, and the terminal cursor
-_SVHS_PADDING=0
+# overrides - empty until set, so both follow _SVHS_PADDING, which is empty
+# until set too and then matches agg's fixed padding - macOS-style window
+# decorations, and the terminal cursor
+_SVHS_PADDING=''
 _SVHS_PADDING_X=''
 _SVHS_PADDING_Y=''
 _SVHS_WINDOW_BAR='off'
@@ -224,6 +225,11 @@ _SVHS_WATCH_RESTORE=$'\033[0m\033[?7h\033[?25h\033[?1049l'
 # once; one that does not know the mode ignores them
 _SVHS_WATCH_UPDATE_BEGIN=$'\033[?2026h'
 _SVHS_WATCH_UPDATE_END=$'\033[?2026l'
+
+# Viewer title while paused: PAUSE pushes the window title on the terminal's
+# title stack and sets its own, RESUME pops the saved one back
+_SVHS_WATCH_PAUSE=$'\033[22;2t\033]2;s-vhs watch: paused, Space to resume\a'
+_SVHS_WATCH_RESUME=$'\033[23;2t'
 
 # Session colors the viewer paints with, as '<palette> <selection style>':
 # the theme palette Start publishes, or 'none' without one, and the style
@@ -317,6 +323,11 @@ _SVHS_STARTED_AT=0
 
 # 1 while the viewer has its terminal in a recording's theme colors
 _SVHS_WATCH_THEMED=0
+
+# The viewer terminal's stty settings to restore, empty when it reads no keys,
+# and 1 while a frame is paused
+_SVHS_WATCH_TTY_MODE=''
+_SVHS_WATCH_PAUSED=0
 
 # Status line: the background process drawing it, the file it reads the state
 # and the current command from, and the terminal width it is cut to
@@ -1533,11 +1544,10 @@ svhs_watch() {
     # the viewer takes the terminal over, so its restoring EXIT trap runs in a
     # subshell of its own rather than replacing the caller's svhs_cleanup
     (
-        trap 'printf "%s" "$_SVHS_WATCH_RESTORE"
-              [[ $_SVHS_WATCH_THEMED == 0 ]] ||
-                  printf "%s" "$_SVHS_WATCH_THEME_RESET"' EXIT
+        trap '_svhs_restore_watch_terminal' EXIT
         trap 'exit 130' INT TERM
 
+        _svhs_enable_watch_keys
         printf '%s' "$_SVHS_WATCH_ENTER"
         _svhs_watch_loop "$session"
     )
@@ -1978,11 +1988,8 @@ Render() {
     # both renderers loop on their own and spell only the opt-out
     [[ $_SVHS_LOOP == 'off' ]] && loop_args=(--no-loop)
 
-    # SVG-only frame: an axis override is named only once it was set, so both
-    # axes otherwise follow --padding, and asg spells a window bar as the
-    # opt-in and the cursor as the opt-out
-    [[ -n $_SVHS_PADDING_X ]] && asg_frame_args+=(--padding-x "$_SVHS_PADDING_X")
-    [[ -n $_SVHS_PADDING_Y ]] && asg_frame_args+=(--padding-y "$_SVHS_PADDING_Y")
+    # SVG-only frame: asg spells a window bar as the opt-in and the cursor as
+    # the opt-out
     [[ $_SVHS_WINDOW_BAR == 'on' ]] && asg_frame_args+=(--window)
     [[ $_SVHS_CURSOR == 'off' ]] && asg_frame_args+=(--no-cursor)
 
@@ -2010,7 +2017,8 @@ Render() {
                     --font-size "$_SVHS_FONT_SIZE"              \
                     --line-height "$_SVHS_LINE_HEIGHT"          \
                     --theme "$_SVHS_THEME"                      \
-                    --padding "$_SVHS_PADDING"                  \
+                    --padding-x "$(_svhs_svg_padding_x)"        \
+                    --padding-y "$(_svhs_svg_padding_y)"        \
                     --speed "$_SVHS_PLAYBACK_SPEED"             \
                     --fps "$_SVHS_FRAMERATE"                    \
                     --idle-time-limit "$_SVHS_IDLE_TIME_LIMIT"  \
@@ -2376,8 +2384,103 @@ _svhs_watch_pane() {
         printf '%s%s%s%s%s' "$_SVHS_WATCH_UPDATE_BEGIN" "$theme" "$picture" \
             "$overlay" "$_SVHS_WATCH_UPDATE_END"
 
+        _svhs_is_watch_pause_pressed && _svhs_pause_watch
         sleep "$_SVHS_WATCH_INTERVAL"
     done
+}
+
+
+_svhs_pause_watch() {
+    #
+    # Hold the painted frame until Space or Pause is pressed again, with the
+    # terminal title saying so. Only the viewer stops: the recording goes on,
+    # and the next frame shows it as it is then, with nothing in between.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   _svhs_is_watch_pause_pressed && _svhs_pause_watch
+    #
+    printf '%s' "$_SVHS_WATCH_PAUSE"
+    _SVHS_WATCH_PAUSED=1
+
+    until _svhs_is_watch_pause_pressed; do
+        sleep "$_SVHS_WATCH_INTERVAL"
+    done
+
+    printf '%s' "$_SVHS_WATCH_RESUME"
+    _SVHS_WATCH_PAUSED=0
+}
+
+
+_svhs_is_watch_pause_pressed() {
+    #
+    # Consume the keys pressed since the last call, and return success when
+    # they are Space or Pause. Never waits for a key. Pause has a sequence
+    # only in some terminals: ESC [ P in the Linux console, Ctrl-] in mintty.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   _svhs_is_watch_pause_pressed && _svhs_pause_watch
+    #
+    local keys=''
+
+    [[ -n $_SVHS_WATCH_TTY_MODE ]] || return 1
+
+    # with no pending key the read sees end of file and fails; IFS is empty
+    # so a Space is not trimmed away
+    IFS= read -r keys < /dev/tty || true
+
+    case "$keys" in
+        ' '|$'\033[P'|$'\035') return 0 ;;
+    esac
+    return 1
+}
+
+
+_svhs_enable_watch_keys() {
+    #
+    # Switch the viewer terminal to reading Space and Pause as they are
+    # pressed, without echoing them over the picture, and so that a read
+    # returns at once when no key is pending. Ctrl-C still interrupts.
+    # Without a terminal, such as under a pipe, the viewer reads no keys.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   _svhs_enable_watch_keys
+    #
+    if _SVHS_WATCH_TTY_MODE=$(stty -g < /dev/tty 2> /dev/null); then
+        stty -icanon -echo min 0 time 0 < /dev/tty
+    else
+        _SVHS_WATCH_TTY_MODE=''
+    fi
+}
+
+
+_svhs_restore_watch_terminal() {
+    #
+    # Put back everything the viewer changed in its terminal: the screen
+    # modes, a recording's theme colors, the title of a paused frame and the
+    # stty settings. The viewer's EXIT trap.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   trap '_svhs_restore_watch_terminal' EXIT
+    #
+    printf '%s' "$_SVHS_WATCH_RESTORE"
+
+    [[ $_SVHS_WATCH_THEMED == 0 ]] || printf '%s' "$_SVHS_WATCH_THEME_RESET"
+    [[ $_SVHS_WATCH_PAUSED == 0 ]] || printf '%s' "$_SVHS_WATCH_RESUME"
+    if [[ -n $_SVHS_WATCH_TTY_MODE ]]; then
+        stty "$_SVHS_WATCH_TTY_MODE" < /dev/tty 2> /dev/null || true
+    fi
 }
 
 
@@ -2592,6 +2695,9 @@ _svhs_watch_loop() {
                 fi
                 waiting=1
             fi
+            # keys pressed while waiting are dropped, so a stray Space does
+            # not pause the next session's first frame
+            _svhs_is_watch_pause_pressed || true
             sleep "$_SVHS_POLL_INTERVAL"
             continue
         fi
@@ -3234,13 +3340,14 @@ _svhs_report_raster_skips() {
         *.webm) format='WebM output' ;;
     esac
 
-    # agg draws no padding or window bar, and always draws the cursor, so
-    # only a value that would have shown is worth a line
-    ((_SVHS_PADDING > 0)) &&
+    # agg draws its own fixed padding and no window bar, and always draws the
+    # cursor, so any padding set and only a frame that would have shown are
+    # worth a line
+    [[ -n $_SVHS_PADDING ]] &&
         _svhs_report_skipped 'SetPadding' "$output" "$format"
-    ((${_SVHS_PADDING_X:-0} > 0)) &&
+    [[ -n $_SVHS_PADDING_X ]] &&
         _svhs_report_skipped 'SetPaddingX' "$output" "$format"
-    ((${_SVHS_PADDING_Y:-0} > 0)) &&
+    [[ -n $_SVHS_PADDING_Y ]] &&
         _svhs_report_skipped 'SetPaddingY' "$output" "$format"
     [[ $_SVHS_WINDOW_BAR == 'on' ]] &&
         _svhs_report_skipped 'SetWindowBar' "$output" "$format"
@@ -3330,6 +3437,51 @@ _svhs_grid_height() {
 }
 
 
+_svhs_svg_padding_x() {
+    #
+    # Print the SVG padding left and right of the terminal: SetPaddingX, else
+    # SetPadding, else one cell, as agg pads a GIF.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   padding_x=$(_svhs_svg_padding_x)
+    #
+    if [[ -n $_SVHS_PADDING_X ]]; then
+        printf '%s' "$_SVHS_PADDING_X"
+    elif [[ -n $_SVHS_PADDING ]]; then
+        printf '%s' "$_SVHS_PADDING"
+    else
+        _svhs_grid_width 1 0
+    fi
+}
+
+
+_svhs_svg_padding_y() {
+    #
+    # Print the SVG padding above and below the terminal: SetPaddingY, else
+    # SetPadding, else half a row, as agg pads a GIF.
+    #
+    # Parameters:
+    #   None.
+    #
+    # Example:
+    #   padding_y=$(_svhs_svg_padding_y)
+    #
+    if [[ -n $_SVHS_PADDING_Y ]]; then
+        printf '%s' "$_SVHS_PADDING_Y"
+    elif [[ -n $_SVHS_PADDING ]]; then
+        printf '%s' "$_SVHS_PADDING"
+    else
+        # a row is the grid height of one cell; halve it before rounding
+        awk -v line_height="$_SVHS_LINE_HEIGHT" \
+            -v font_size="$_SVHS_FONT_SIZE"     \
+            'BEGIN { printf "%d", int(line_height * font_size / 2 + 0.5) }'
+    fi
+}
+
+
 _svhs_gif_width() {
     #
     # Measure the width agg gives this recording's GIF, by rendering a
@@ -3394,8 +3546,8 @@ _svhs_report_geometry() {
     local mp4=0
     local webm=0
     local svg=0
-    local padding_x="${_SVHS_PADDING_X:-$_SVHS_PADDING}"
-    local padding_y="${_SVHS_PADDING_Y:-$_SVHS_PADDING}"
+    local padding_x
+    local padding_y
     local window_width=0
     local window_height=0
     local width
@@ -3448,6 +3600,8 @@ _svhs_report_geometry() {
     fi
 
     if [[ $svg == 1 ]]; then
+        padding_x=$(_svhs_svg_padding_x)
+        padding_y=$(_svhs_svg_padding_y)
         if [[ $_SVHS_WINDOW_BAR == 'on' ]]; then
             window_width=$_SVHS_WINDOW_BAR_WIDTH
             window_height=$_SVHS_WINDOW_BAR_HEIGHT
@@ -3970,8 +4124,9 @@ _svhs_draw_status() {
         # between the jump to the bottom row and the return from it. Auto-wrap
         # is off for the line, so the terminal clips what does not fit - wide
         # characters make that more than a character count can tell; the cut
-        # only bounds what a long label writes.
-        printf '%s%s\033[?7l%s %s\033[?7h%s'                \
+        # only bounds what a long label writes. One column of padding keeps
+        # the spinner off the terminal's left edge.
+        printf '%s%s\033[?7l %s %s\033[?7h%s'               \
             "$_SVHS_SAVE_CURSOR" "$_SVHS_STATUS_ROW"        \
             "${_SVHS_STATUS_SPINNER[frame]}"                \
             "${text:0:_SVHS_STATUS_COLUMNS}"                \
@@ -4070,9 +4225,9 @@ _svhs_write_status() {
 _svhs_apply_highlight_style() {
     #
     # Apply the selection style Highlight sweeps with, and switch copy mode's
-    # search styling off: Highlight searches only to put the cursor on the
-    # match, and a painted match would give the whole text away before the
-    # sweep reaches it.
+    # search and mark styling off: Highlight searches only to put the cursor
+    # on the match, and a painted match would give the whole text away before
+    # the sweep reaches it; its mark only keeps the cursor's place.
     #
     # Parameters:
     #   None.
@@ -4082,7 +4237,8 @@ _svhs_apply_highlight_style() {
     #
     local option
 
-    for option in 'copy-mode-match-style' 'copy-mode-current-match-style'; do
+    for option in 'copy-mode-match-style' 'copy-mode-current-match-style' \
+        'copy-mode-mark-style'; do
         tmux -L "$_SVHS_TMUX_SOCKET" set -g "$option" 'default' || return 1
     done
 
@@ -4131,6 +4287,11 @@ _svhs_sweep_selection() {
     # the sweep visible; -H hides its position indicator, and the search is
     # only how the cursor reaches the first cell of the match.
     #
+    # tmux shows the copy-mode cursor with no option to hide it, even when
+    # the pane hides its own, so left at the end of the selection it reads as
+    # an extra block. Copy mode starts on the pane's cursor, which a mark
+    # keeps, and the cursor jumps back there once the selection is frozen.
+    #
     # Parameters:
     #   $1 - text - text to select, known to be on the visible pane.
     #   $2 - delay - seconds to pause after each swept cell.
@@ -4143,6 +4304,7 @@ _svhs_sweep_selection() {
     local cell
 
     tmux -L "$_SVHS_TMUX_SOCKET" copy-mode -H -t "$_SVHS_SESSION"
+    _svhs_send -X set-mark
     _svhs_send -X search-backward-text "$text"
     _svhs_send -X begin-selection
 
@@ -4152,6 +4314,9 @@ _svhs_sweep_selection() {
         _svhs_send -X cursor-right
         sleep "$delay"
     done
+
+    _svhs_send -X stop-selection
+    _svhs_send -X jump-to-mark
 }
 
 

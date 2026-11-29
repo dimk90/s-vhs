@@ -1,21 +1,17 @@
 
 ##  Backlog
 
-- [x] Add note recording output formats:
-  - Demonstrate compression efficiency (GIF without optimization = 100%).
-  - Use `stress.rec.sh` as example for compression efficiency.
-  - Show compression difference with SetOptimize on/off.
-  - Add note about quality drop for video:
-    - Video is not optimized for such type of recordings (sharp edges, high contrast and text).
-    - yuv422 will produce visible color artefacts.
-    - If these two bullets above are correct.
-  - Add section about compatibility (merge `SUPPORT-MATRIX`).
-    - Should be extended with other apps/platforms? Like email, power point, discord, etc.
-  - Recommend the best format if possible.
-  - Should be concise and human readable.
+- [ ] Update to the new `asg`  version:
+	- [ ] Add font embedding support for SVG when new version of `asg` released.
+	- [ ] Suppress synthetic symbols by default.
+	- [ ] Check if the fix works for any font spacing, not only 0.5em and 0.6em.
+  - [ ] Update Animated SVG issues document.
 
-- [ ] Fix padding/margin difference between `asg` and `agg`:
-  - Check gif and svg from examples/themes for padding difference.
+- [ ] Change skill installation to npx.
+	- [ ] Check if gh doesn't work without authentication.
+	- [ ] Follow TUI from npm skills add marimo-team/marimo-pair
 
-- [ ] Update for the recent ASG release.
-  - Update Animated SVG issues.
+- [ ] Add optional arguments for renderer (pass via Render function)
+
+- [ ] Open an upstream `agg` issue: make its fixed padding (one cell left and right, half a row above and below) configurable with a `--padding` option. 
+  - Once released, apply `SetPadding*` to GIF, WebP, MP4 and WebM.
